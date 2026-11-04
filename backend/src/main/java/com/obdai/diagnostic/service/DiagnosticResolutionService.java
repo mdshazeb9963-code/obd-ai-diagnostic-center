@@ -59,7 +59,7 @@ public class DiagnosticResolutionService {
             primary.estimatedMinutes(),sameMoney(results,ApiModels.DiagnosticFinding::estimatedPartsLow),sameMoney(results,ApiModels.DiagnosticFinding::estimatedPartsHigh),
             sameMoney(results,ApiModels.DiagnosticFinding::estimatedLaborLow),sameMoney(results,ApiModels.DiagnosticFinding::estimatedLaborHigh),
             merge(results,ApiModels.DiagnosticFinding::recommendedTools),merge(results,ApiModels.DiagnosticFinding::commonParts),
-            confidence>0?confidence:null,String.join(" + ",sources),Instant.now());
+            confidence>0?confidence:null,String.join(" + ",sources),Instant.now(),null);
     }
     private ApiModels.DiagnosticFinding queryOne(String base,String code){
         try{
@@ -73,7 +73,7 @@ public class DiagnosticResolutionService {
                 allowedSeverity(response.severity()),response.drivingRecommendation(),response.estimatedCostLow(),response.estimatedCostHigh(),
                 response.currency(),response.repairDifficulty(),response.estimatedMinutes(),response.estimatedPartsLow(),response.estimatedPartsHigh(),
                 response.estimatedLaborLow(),response.estimatedLaborHigh(),safe(response.recommendedTools()),safe(response.commonParts()),
-                boundedConfidence(response.confidence()),response.source()==null?base:response.source(),Instant.now());
+                boundedConfidence(response.confidence()),response.source()==null?base:response.source(),Instant.now(),null);
         }catch(Exception ignored){return null;}
     }
     private Double boundedConfidence(Double value){return value==null?null:Math.max(0,Math.min(1,value));}
@@ -93,7 +93,7 @@ public class DiagnosticResolutionService {
         return new ApiModels.DiagnosticFinding(code,"Code not resolved",
             "The code was extracted from the scan, but no configured diagnostic data provider returned a verified description. No repair or severity conclusion is available.",
             List.of(),List.of(),null,null,List.of(),null,"UNKNOWN","Have the code identified with a trusted automotive reference before acting.",
-            null,null,null,null,null,null,null,null,null,List.of(),List.of(),0.0,"Unresolved",null);
+            null,null,null,null,null,null,null,null,null,List.of(),List.of(),0.0,"Unresolved",null,null);
     }
     private void putRedis(String key,String value){try{redis.opsForValue().set(key,value,Duration.ofDays(properties.getDiagnostics().getCacheDays()));}catch(Exception ignored){}}
     public void invalidate(String code){try{redis.delete("obd:diagnostic:"+code.toUpperCase(Locale.ROOT));}catch(Exception ignored){}cache.deleteById(code.toUpperCase(Locale.ROOT));}

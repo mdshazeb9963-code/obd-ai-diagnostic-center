@@ -1,4 +1,5 @@
 import { enrichDiagnostic, inferVehicleMake } from './dtcReference.js'
+import { extractCurrentDtcCodes } from './dtcStatus.js'
 
 const STORAGE_KEYS = {
   reports: 'obd.demo.reports',
@@ -64,7 +65,17 @@ async function extractPdfText(file) {
     for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
       const page = await document.getPage(pageNumber)
       const content = await page.getTextContent({ includeMarkedContent: false })
-      pages.push(content.items.map((item) => 'str' in item ? item.str : '').join(' '))
+      let pageText = ''
+      let previousY = null
+      for (const item of content.items) {
+        if (!('str' in item) || !item.str) continue
+        const y = Array.isArray(item.transform) ? item.transform[5] : null
+        if (y != null && previousY != null && Math.abs(y - previousY) > 2.5) pageText += '\n'
+        else if (pageText && !pageText.endsWith('\n')) pageText += ' '
+        pageText += item.str
+        if (y != null) previousY = y
+      }
+      pages.push(pageText)
       page.cleanup()
     }
     const text = pages.join('\n')
@@ -107,6 +118,11 @@ function addReport(report) {
   return report
 }
 
+function currentFindings(report) {
+  const diagnostics = Array.isArray(report?.diagnostics) ? report.diagnostics : []
+  return report?.demoSample ? diagnostics : diagnostics.filter((item) => item.dtcStatus === 'CURRENT')
+}
+
 async function reportFromFile(file) {
   if (!file) throw new Error('Choose a scanner export file first.')
   if (file.size > 20 * 1024 * 1024) throw new Error('This file is larger than the 20 MB upload limit.')
@@ -122,7 +138,7 @@ async function reportFromFile(file) {
     reader.readAsText(file)
   })
   if (text.includes('\u0000')) throw new Error('This file does not look like a text scanner export.')
-  const codes = [...new Set([...text.toUpperCase().matchAll(/\b([PCBU])\s*([0-3])\s*([A-F0-9])\s*([A-F0-9])\s*([A-F0-9])\b/g)].map((match) => match.slice(1).join('')))]
+  const { currentCodes: codes, omittedCodes } = extractCurrentDtcCodes(text)
   const createdAt = new Date().toISOString()
   const vehicleMake = inferVehicleMake(`${filename} ${text.slice(0, 5000)}`)
   const diagnostics = codes.map((code) => enrichDiagnostic({
@@ -134,7 +150,13 @@ async function reportFromFile(file) {
     drivingRecommendation: 'Have the code and vehicle symptoms verified by a qualified technician before making repair decisions.',
     confidence: null,
     source: null,
+    dtcStatus: 'CURRENT',
   }, { make: vehicleMake }))
+  const summary = codes.length
+    ? `${codes.length} code${codes.length === 1 ? '' : 's'} explicitly marked current, present, or active were included. ${omittedCodes.length ? `${omittedCodes.length} history, pending, permanent, or status-unknown code${omittedCodes.length === 1 ? ' was' : 's were'} skipped.` : 'No other codes were found.'}`
+    : omittedCodes.length
+      ? `No codes explicitly marked current, present, or active were found. ${omittedCodes.length} code${omittedCodes.length === 1 ? ' was' : 's were'} skipped because the scanner marked ${omittedCodes.length === 1 ? 'it' : 'them'} as history, pending, permanent, stored, or did not provide a current status.`
+      : 'No valid diagnostic trouble codes were detected in the uploaded file.'
   return addReport({
     id: newId(),
     fileName: filename,
@@ -142,8 +164,9 @@ async function reportFromFile(file) {
     vehicleMake,
     createdAt,
     diagnostics,
+    omittedCodeCount: omittedCodes.length,
     healthScore: null,
-    summary: `${codes.length} diagnostic code${codes.length === 1 ? '' : 's'} extracted from the uploaded text. The codes are not verified repair diagnoses.`,
+    summary: `${summary} Code meanings are informational and do not confirm a failed part.`,
   })
 }
 
@@ -172,15 +195,18 @@ function sampleReport() {
 }
 
 function textPdf(report) {
+  const diagnostics = currentFindings(report)
+  const omittedCount = (report.diagnostics || []).length - diagnostics.length
   const lines = [
     'OBD AI DIAGNOSTIC CENTER - BROWSER DEMO',
     `File: ${report.fileName || 'Scanner export'}`,
     `Vehicle: ${report.vehicleName || 'Not provided'}`,
     `Date: ${new Date(report.createdAt || Date.now()).toLocaleString()}`,
-    `Codes extracted: ${(report.diagnostics || []).length}`,
+    `${report.demoSample ? 'Sample codes' : 'Current codes'} included: ${diagnostics.length}`,
+    ...(omittedCount ? [`Older or status-unknown codes omitted: ${omittedCount}`] : []),
     '',
     'IMPORTANT: Extracted codes are not verified diagnoses or repair instructions.',
-    ...((report.diagnostics || []).flatMap((item) => {
+    ...(diagnostics.flatMap((item) => {
       const finding = enrichDiagnostic(item, { make: report.vehicleMake || inferVehicleMake(`${report.fileName || ''} ${report.vehicleName || ''}`) })
       return [
         `Code: ${finding.code} (UNVERIFIED)`,
@@ -275,8 +301,12 @@ export async function demoAdapter(config) {
   }
   if (method === 'post' && path === '/ai/assistant') {
     const latest = newestFirst(readList('reports'))[0]
-    const codes = latest?.diagnostics?.map((item) => item.code).join(', ')
-    return response(config, { answer: `This no-login demo does not use an AI service. ${codes ? `Your latest saved scan contains extracted code${latest.diagnostics.length === 1 ? '' : 's'} ${codes}. ` : 'There are no saved scans yet. '}These codes are unverified; use a connected diagnostic provider and a qualified technician for vehicle-specific interpretation.` })
+    const findings = latest ? currentFindings(latest) : []
+    const codes = findings.map((item) => item.code).join(', ')
+    const findingText = codes
+      ? latest.demoSample ? `The sample contains example code${findings.length === 1 ? '' : 's'} ${codes}. ` : `Your latest scan has current code${findings.length === 1 ? '' : 's'} ${codes}. `
+      : 'No current codes were confirmed in your latest scan. '
+    return response(config, { answer: `This no-login demo does not use an AI service. ${findingText}Codes are unverified; use a connected diagnostic provider and a qualified technician for vehicle-specific interpretation.` })
   }
   if (method === 'post' && /^\/notifications\/[^/]+\/read$/.test(path)) {
     const id = path.split('/')[2]

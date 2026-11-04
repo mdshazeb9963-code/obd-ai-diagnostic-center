@@ -240,6 +240,7 @@ button:disabled{cursor:not-allowed;opacity:.55}
 .finding-card{border:1px solid #2a322c;border-radius:8px;background:#111714;padding:14px}
 .finding-top{display:flex;align-items:center;gap:8px}
 .finding-top code{font:500 11px var(--mono);background:#20291d;border:1px solid #34452d;border-radius:5px;color:#c3ed91;padding:4px 7px}
+.dtc-current-tag{border-radius:15px;padding:4px 7px;background:#1d2b20;color:#aee18b;font:8px var(--mono);letter-spacing:.04em}
 .listen-button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:28px;padding:4px 8px;border:1px solid #354333;border-radius:6px;background:#192019;color:#bfdf9f;font-size:10px;line-height:1;cursor:pointer;flex:none;transition:background .15s,border-color .15s,color .15s}
 .listen-button:hover,.listen-button[aria-pressed="true"]{background:#263323;border-color:#60784e;color:#d9f8b8}
 .listen-button:disabled{opacity:.42;cursor:not-allowed}

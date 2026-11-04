@@ -27,7 +27,7 @@ describe('browser demo data adapter', () => {
 
   it('extracts codes from a local text upload, persists the report, and exports a PDF', async () => {
     const form = new FormData()
-    form.append('file', new File(['Stored trouble codes: P0300, P0171, P0300'], 'scan.txt', { type: 'text/plain' }))
+    form.append('file', new File(['Current trouble codes: P0300, P0171, P0300'], 'scan.txt', { type: 'text/plain' }))
     const created = await call('post', '/scans/upload', form)
 
     expect(created.data.fileName).toBe('scan.txt')
@@ -36,6 +36,7 @@ describe('browser demo data adapter', () => {
     expect(created.data.diagnostics[0].title).toBe('Random/multiple cylinder misfire detected')
     expect(created.data.diagnostics[0].causes).toContain('Worn spark plugs or ignition-coil fault')
     expect(created.data.diagnostics[0].nextStep).toMatch(/flashing/)
+    expect(created.data.diagnostics[0].dtcStatus).toBe('CURRENT')
 
     const listed = await call('get', '/reports')
     expect(listed.data).toHaveLength(1)
@@ -50,7 +51,7 @@ describe('browser demo data adapter', () => {
   it('adds Toyota-specific reference notes while marking variant-dependent chassis codes clearly', async () => {
     const form = new FormData()
     const codes = ['P1603', 'P1604', 'P1605', 'C1241', 'C1256', 'C1268', 'C1452', 'B1653', 'B1656', 'B1441', 'B1442', 'B1443', 'B1497', 'U1117', 'B2312']
-    form.append('file', new File([`Stored trouble codes: ${codes.join(', ')}`], 'TOYOTA_scan.txt', { type: 'text/plain' }))
+    form.append('file', new File([`Current trouble codes: ${codes.join(', ')}`], 'TOYOTA_scan.txt', { type: 'text/plain' }))
     const created = await call('post', '/scans/upload', form)
 
     expect(created.data.vehicleMake).toBe('Toyota')
@@ -78,6 +79,38 @@ describe('browser demo data adapter', () => {
     expect(byCode.B2312.description).toMatch(/exact component differs by vehicle/i)
   })
 
+  it('includes only current codes when the export also contains history and pending sections', async () => {
+    const form = new FormData()
+    form.append('file', new File(['Current DTCs:\nP0300\nPresent codes:\nC1241\nHistory DTCs:\nP0420\nPending DTCs:\nP0171'], 'mixed-status.txt', { type: 'text/plain' }))
+    const created = await call('post', '/scans/upload', form)
+
+    expect(created.data.diagnostics.map((item) => item.code)).toEqual(['P0300', 'C1241'])
+    expect(created.data.diagnostics.every((item) => item.dtcStatus === 'CURRENT')).toBe(true)
+    expect(created.data.summary).toMatch(/2 history, pending, permanent, or status-unknown codes were skipped/i)
+  })
+
+  it('skips codes when the scanner does not provide an explicit current status', async () => {
+    const form = new FormData()
+    form.append('file', new File(['DTC codes: P0300, P0420'], 'status-not-provided.txt', { type: 'text/plain' }))
+    const created = await call('post', '/scans/upload', form)
+
+    expect(created.data.diagnostics).toEqual([])
+    expect(created.data.summary).toMatch(/No codes explicitly marked current, present, or active/i)
+    expect(created.data.summary).toMatch(/2 codes were skipped/i)
+  })
+
+  it('omits legacy status-unknown codes from browser PDF exports', async () => {
+    localStorage.setItem('obd.demo.reports', JSON.stringify([{
+      id: 'old-unknown-status', fileName: 'old-scan.txt', diagnostics: [{ code: 'C1241', title: 'Old code', severity: 'HIGH' }],
+    }]))
+
+    const exported = await call('get', '/reports/old-unknown-status/pdf')
+    const pdf = await blobText(exported.data)
+    expect(pdf).toContain('Current codes included: 0')
+    expect(pdf).toContain('Older or status-unknown codes omitted: 1')
+    expect(pdf).not.toContain('C1241')
+  })
+
   it('replaces legacy unresolved titles with offline meanings without upgrading unknown codes', async () => {
     localStorage.setItem('obd.demo.reports', JSON.stringify([{
       id: 'older-report',
@@ -103,7 +136,7 @@ describe('browser demo data adapter', () => {
 
   it('extracts DTCs from a selectable-text PDF locally', async () => {
     const page = {
-      getTextContent: vi.fn().mockResolvedValue({ items: [{ str: 'Trouble codes:' }, { str: 'P 0 3 0 0' }, { str: 'P0' }, { str: '171' }] }),
+      getTextContent: vi.fn().mockResolvedValue({ items: [{ str: 'Current trouble codes:' }, { str: 'P 0 3 0 0' }, { str: 'P0' }, { str: '171' }] }),
       cleanup: vi.fn(),
     }
     const document = { numPages: 1, getPage: vi.fn().mockResolvedValue(page) }
@@ -120,6 +153,26 @@ describe('browser demo data adapter', () => {
     expect(created.data.diagnostics.map((item) => item.code)).toEqual(['P0300', 'P0171'])
     expect(page.cleanup).toHaveBeenCalledOnce()
     expect(task.destroy).toHaveBeenCalledOnce()
+  })
+
+  it('keeps PDF current and history sections separate using text positions', async () => {
+    const textItem = (str, y) => ({ str, transform: [1, 0, 0, 1, 40, y] })
+    const page = {
+      getTextContent: vi.fn().mockResolvedValue({ items: [
+        textItem('Current trouble codes', 700), textItem('P0300', 680),
+        textItem('History trouble codes', 650), textItem('P0420', 630),
+      ] }),
+      cleanup: vi.fn(),
+    }
+    const task = { promise: Promise.resolve({ numPages: 1, getPage: async () => page }), destroy: vi.fn().mockResolvedValue() }
+    pdfMock.getDocument.mockReturnValue(task)
+    const form = new FormData()
+    form.append('file', new File([new Uint8Array([37, 80, 68, 70])], 'mixed-status.pdf', { type: 'application/pdf' }))
+
+    const created = await call('post', '/scans/upload', form)
+    expect(created.data.diagnostics.map((item) => item.code)).toEqual(['P0300'])
+    expect(created.data.omittedCodeCount).toBe(1)
+    expect(created.data.summary).toMatch(/1 history, pending, permanent, or status-unknown code was skipped/i)
   })
 
   it('explains that scanned image PDFs need OCR', async () => {

@@ -56,13 +56,14 @@ class ApiIntegrationTest {
             .andExpect(status().isNotFound());
 
         MockMultipartFile file=new MockMultipartFile("file","scanner.custom","application/octet-stream",
-            "mileage 125000 mi; P0300 P1FFF C0123 B2101 U3000"
+            "mileage 125000 mi; Current codes: P0300 P1FFF C0123 B2101 U3000"
                 .getBytes(StandardCharsets.UTF_8));
         JsonNode report=mapper.readTree(mvc.perform(multipart("/api/v1/scans/upload").file(file)
             .header("Authorization","Bearer "+firstToken)).andExpect(status().isOk())
             .andExpect(jsonPath("$.diagnostics.length()").value(5))
             .andExpect(jsonPath("$.sourceFormat").value("unknown"))
             .andExpect(jsonPath("$.diagnostics[0].severity").value("UNKNOWN"))
+            .andExpect(jsonPath("$.diagnostics[0].dtcStatus").value("CURRENT"))
             .andReturn().getResponse().getContentAsString());
         String reportId=report.path("id").asText();
         assertFalse(reportId.isBlank());

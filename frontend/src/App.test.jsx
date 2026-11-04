@@ -50,7 +50,7 @@ describe('OBD AI workspace journeys', () => {
     })
     api.post.mockImplementation((url) => {
       if (url === '/demo/sample') {
-        reports = [{ id: 'sample-1', fileName: 'sample-scanner-export.txt', vehicleName: 'Example vehicle (sample)', createdAt: '2026-10-22T10:00:00Z', diagnostics: [{ code: 'P0300', severity: 'UNKNOWN' }], healthScore: null }]
+        reports = [{ id: 'sample-1', fileName: 'sample-scanner-export.txt', vehicleName: 'Example vehicle (sample)', demoSample: true, createdAt: '2026-10-22T10:00:00Z', diagnostics: [{ code: 'P0300', severity: 'UNKNOWN' }], healthScore: null }]
         return Promise.resolve({ data: reports[0] })
       }
       return Promise.resolve({ data: {} })
@@ -66,7 +66,7 @@ describe('OBD AI workspace journeys', () => {
     expect(api.post).toHaveBeenCalledWith('/demo/sample')
   })
 
-  it('shows plain-language causes and next steps for an older saved Toyota scan', async () => {
+  it('hides older saved codes when their current/history status was not stored', async () => {
     const user = userEvent.setup()
     api.get.mockImplementation((url) => {
       if (url === '/auth/me') return Promise.resolve({ data: { id: 'local-demo', displayName: 'Guest demo', role: 'USER' } })
@@ -88,10 +88,9 @@ describe('OBD AI workspace journeys', () => {
     const reportTable = await screen.findByRole('table')
     await user.click(within(reportTable).getByText('TOYOTA_old-scan.txt').closest('tr'))
 
-    expect(await screen.findByText(/Accumulator low pressure \(Toyota brake system\)/i)).toBeInTheDocument()
-    expect(screen.getByText('Possible causes (not confirmed)')).toBeInTheDocument()
-    expect(screen.getByText('What to do next')).toBeInTheDocument()
-    expect(screen.getByText(/arrange prompt inspection by a qualified Toyota\/brake technician/i)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '0 current codes' })).toBeInTheDocument()
+    expect(screen.getByText(/1 previously saved code has no current-status label/i)).toBeInTheDocument()
+    expect(screen.queryByText(/Accumulator low pressure \(Toyota brake system\)/i)).not.toBeInTheDocument()
   })
 
   it('reads only the selected code explanation and lets the mechanic stop or switch playback', async () => {
@@ -120,8 +119,8 @@ describe('OBD AI workspace journeys', () => {
         vehicleName: 'Toyota · model/year not provided',
         createdAt: '2026-10-22T10:00:00Z',
         diagnostics: [
-          { code: 'C1241', severity: 'UNKNOWN' },
-          { code: 'C1256', severity: 'UNKNOWN' },
+          { code: 'C1241', severity: 'UNKNOWN', dtcStatus: 'CURRENT' },
+          { code: 'C1256', severity: 'UNKNOWN', dtcStatus: 'CURRENT' },
         ],
       }] })
       if (url === '/vehicles') return Promise.resolve({ data: [] })
@@ -179,7 +178,7 @@ describe('OBD AI workspace journeys', () => {
       if (url === '/subscriptions/me') return Promise.resolve({ data: { planCode: 'DEMO', scansUsed: 1, scanLimit: -1 } })
       if (url === '/reports') return Promise.resolve({ data: [{
         id: 'private-toyota-report', fileName: 'TOYOTA_scan.txt', vehicleName: 'Toyota', createdAt: '2026-10-22T10:00:00Z',
-        diagnostics: [{ code: 'C1241', severity: 'UNKNOWN' }, { code: 'C1256', severity: 'UNKNOWN' }],
+        diagnostics: [{ code: 'C1241', severity: 'UNKNOWN', dtcStatus: 'CURRENT' }, { code: 'C1256', severity: 'UNKNOWN', dtcStatus: 'CURRENT' }],
       }] })
       if (url === '/vehicles') return Promise.resolve({ data: [] })
       return Promise.resolve({ data: [] })
@@ -227,7 +226,7 @@ describe('OBD AI workspace journeys', () => {
       if (url === '/subscriptions/me') return Promise.resolve({ data: { planCode: 'DEMO', scansUsed: 1, scanLimit: -1 } })
       if (url === '/reports') return Promise.resolve({ data: [{
         id: 'arabic-guide-report', fileName: 'TOYOTA_arabic-scan.txt', vehicleName: 'Toyota',
-        diagnostics: [{ code: 'C1241', severity: 'UNKNOWN' }],
+        diagnostics: [{ code: 'C1241', severity: 'UNKNOWN', dtcStatus: 'CURRENT' }],
       }] })
       if (url === '/vehicles') return Promise.resolve({ data: [] })
       return Promise.resolve({ data: [] })
@@ -276,7 +275,7 @@ describe('OBD AI workspace journeys', () => {
     api.get.mockImplementation((url) => {
       if (url === '/auth/me') return Promise.resolve({ data: { id: 'local-demo', displayName: 'Guest demo', role: 'USER' } })
       if (url === '/subscriptions/me') return Promise.resolve({ data: { planCode: 'DEMO', scansUsed: 1, scanLimit: -1 } })
-      if (url === '/reports') return Promise.resolve({ data: [{ id: 'unlisted-code', fileName: 'TOYOTA_scan.txt', vehicleName: 'Toyota', diagnostics: [{ code: 'P0300' }, { code: 'C1241' }] }] })
+      if (url === '/reports') return Promise.resolve({ data: [{ id: 'unlisted-code', fileName: 'TOYOTA_scan.txt', vehicleName: 'Toyota', diagnostics: [{ code: 'P0300', dtcStatus: 'CURRENT' }, { code: 'C1241', dtcStatus: 'CURRENT' }] }] })
       if (url === '/vehicles') return Promise.resolve({ data: [] })
       return Promise.resolve({ data: [] })
     })
@@ -321,7 +320,7 @@ describe('OBD AI workspace journeys', () => {
       if (url === '/vehicles') return Promise.resolve({ data: [] })
       return Promise.resolve({ data: [] })
     })
-    api.post.mockResolvedValueOnce({ data: { id: 'r1', fileName: 'scan.csv', diagnostics: [{ code: 'P0123' }], createdAt: '2026-10-22T10:00:00Z' } })
+    api.post.mockResolvedValueOnce({ data: { id: 'r1', fileName: 'scan.csv', diagnostics: [{ code: 'P0123', dtcStatus: 'CURRENT' }], createdAt: '2026-10-22T10:00:00Z' } })
     mount()
     await user.type(screen.getByLabelText('Email address'), 'driver@example.com')
     await user.type(screen.getByLabelText('Password'), 'StrongPassword123')

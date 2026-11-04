@@ -5,7 +5,7 @@ A responsive vehicle diagnostic workspace with a React frontend, Java 21 / Sprin
 ## Features
 
 - Account registration and sign-in, short-lived JWT access tokens, rotating HttpOnly refresh cookies, BCrypt password hashing, role-based access, origin checks for cookie mutations, and API rate limits.
-- Upload up to 20 MB of UTF-8 scanner exports. TXT, CSV, JSON, XML, LOG, and custom text-like extensions are inspected. DTC-shaped codes are extracted; the browser demo includes a small offline reference for common codes.
+- Upload up to 20 MB of UTF-8 scanner exports. TXT, CSV, JSON, XML, LOG, and custom text-like extensions are inspected. Only DTCs explicitly marked Current, Present, or Active are included; history, pending, permanent, stored, and status-unknown codes are skipped. Text PDFs are supported by the browser demo when they contain selectable text.
 - Vehicle and VIN detection. VIN decoding uses NHTSA vPIC; an identified vehicle can be saved to the garage automatically.
 - Pluggable diagnostic data providers, response validation and merging, confidence/source display, MySQL cache, Redis cache, TTL, and scheduled refresh.
 - Unresolved codes stay visibly unresolved. When a provider has no verified description, the system does not invent a title, severity, cause, repair, safety recommendation, or cost.
@@ -116,7 +116,9 @@ A health score appears only when a provider supplies a recognized severity. The 
 
 Set OPENAI_API_KEY to enable the assistant and scan explanations. OPENAI_MODEL defaults to gpt-4.1-mini; OPENAI_BASE_URL can point to a compatible Responses API endpoint. AI requests receive recent saved scan findings and are instructed to distinguish provider facts from inference. Without a key, the assistant reports that it is unavailable instead of fabricating analysis.
 
-Per-code Listen needs no translation API or account. English is built from the displayed finding in the browser. Hindi, Hinglish, Urdu, Arabic, and Telugu use bundled offline guides for 15 Toyota-oriented codes (P1603, P1604, P1605, C1241, C1256, C1268, C1452, B1653, B1656, B1441, B1442, B1443, B1497, U1117, and B2312). Other code/language combinations are disabled instead of making an online request. Playback waits for the browser's local voice list to load and uses a local voice only. Voice quality and availability depend on the browser and device; a Gemini-style generated voice requires an online TTS service and is not part of this offline demo. The guides explain possible causes and checks; they are not vehicle-specific repair confirmation.
+Scanner imports include only DTCs the export explicitly marks Current, Present, or Active. History, past, pending, permanent, stored, and status-unknown codes are excluded; older saved reports without status labels are hidden from current findings. The parser does not guess a code's status when the scanner omits it.
+
+Per-code Listen needs no translation API or account. English is built from the displayed finding in the browser. Hindi, Hinglish, Urdu, Arabic, and Telugu use bundled offline guides for 15 Toyota-oriented codes (P1603, P1604, P1605, C1241, C1256, C1268, C1452, B1653, B1656, B1441, B1442, B1443, B1497, U1117, and B2312). Other code/language combinations are disabled instead of making an online request. Playback waits for the browser's local voice list to load and uses a local voice only. Voice quality and availability depend on the browser and device; a Gemini-style generated voice requires an online TTS service and is not part of this offline demo. These built-in translations are not a live AI language model; the guides explain possible causes and checks, not vehicle-specific repair confirmation.
 
 ## REST API
 
@@ -169,7 +171,7 @@ cd backend
 .\mvnw.cmd test
 ```
 
-The backend suite covers code extraction across code families, unknown text extensions, invalid/binary files, account ownership, uploads, scan quotas, source download, PDF generation, notifications, and refresh-token rotation. Frontend interaction tests cover sign-in form switching, sign-in, multi-step upload and report navigation, local English and offline Hindi/Arabic playback, delayed local voice loading, unsupported offline code/language handling, garage entry, and notifications navigation.
+The backend suite covers current-only code extraction, history/pending/status-unknown filtering, code families, unknown text extensions, invalid/binary files, account ownership, uploads, scan quotas, source download, PDF generation, notifications, and refresh-token rotation. Frontend interaction tests cover current-only text/PDF extraction, history filtering, sign-in form switching, sign-in, multi-step upload and report navigation, local English and offline Hindi/Arabic playback, delayed local voice loading, unsupported offline code/language handling, garage entry, and notifications navigation.
 
 ## Deployment notes
 

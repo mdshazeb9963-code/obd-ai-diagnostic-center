@@ -38,6 +38,16 @@ function supportsFindingSpeech(code, language, vehicleMake) {
   return /\btoyota\b/i.test(vehicleMake || '') && supportsOfflineSpeech(code, language)
 }
 
+function currentDiagnostics(report) {
+  const diagnostics = Array.isArray(report?.diagnostics) ? report.diagnostics : []
+  return report?.demoSample ? diagnostics : diagnostics.filter((item) => item.dtcStatus === 'CURRENT')
+}
+
+function unverifiedStatusCount(report) {
+  const diagnostics = Array.isArray(report?.diagnostics) ? report.diagnostics : []
+  return report?.demoSample ? 0 : diagnostics.length - currentDiagnostics(report).length
+}
+
 function App({ demoMode = staticPreview } = {}) {
   const [token, setToken] = useState(() => demoMode ? 'local-demo' : sessionStorage.getItem('obd.accessToken'))
   const [page, setPage] = useState('home')
@@ -176,8 +186,8 @@ function Overview({ onNavigate, demoMode = false }) {
   const reports = Array.isArray(reportsQuery.data) ? reportsQuery.data : reportsQuery.data?.items || []
   const vehicles = Array.isArray(vehiclesQuery.data) ? vehiclesQuery.data : vehiclesQuery.data?.items || []
   const latest = reports[0]
-  const urgent = demoMode ? null : (latest?.diagnostics || []).filter((d) => ['HIGH', 'CRITICAL'].includes(d.severity)).length
-  const scoredReports = reports.filter((r) => r.healthScore != null)
+  const urgent = demoMode ? null : currentDiagnostics(latest).filter((d) => ['HIGH', 'CRITICAL'].includes(d.severity)).length
+  const scoredReports = reports.filter((r) => r.healthScore != null && currentDiagnostics(r).length > 0)
   const average = scoredReports.length ? Math.round(scoredReports.reduce((sum, r) => sum + r.healthScore, 0) / scoredReports.length) : null
   if (demoMode) return <DemoOverview reports={reports} loading={reportsQuery.isLoading} error={reportsQuery.isError} sample={sample} onNavigate={onNavigate} />
   return <div className="content">
@@ -250,9 +260,10 @@ function VehicleRow({ vehicle }) {
 
 function ReportTable({ reports, onOpen, onDownload, onDelete, selectedIds = [] }) {
   return <div className="table-scroll"><table className="report-table"><thead><tr><th>VEHICLE / FILE</th><th>DATE</th><th>CODES</th><th>HEALTH</th><th>STATUS</th><th /></tr></thead><tbody>{reports.map((report) => {
-    const count = (report.diagnostics || []).length
-    const highest = (report.diagnostics || []).some((d) => d.severity === 'CRITICAL') ? 'Critical' : (report.diagnostics || []).some((d) => d.severity === 'HIGH') ? 'Review' : count ? 'Scanned' : 'No codes'
-    return <tr key={report.id} className={selectedIds.includes(report.id)?'report-selected':''} aria-selected={selectedIds.includes(report.id)} onClick={() => onOpen?.(report)} tabIndex="0" onKeyDown={(e) => e.key === 'Enter' && onOpen?.(report)}><td><div className="report-primary"><div className="report-file-icon"><FileText size={16} /></div><div><strong>{report.vehicleName || report.fileName || 'Diagnostic scan'}</strong><span>{report.fileName || 'Uploaded diagnostic'}</span></div></div></td><td>{report.createdAt ? new Date(report.createdAt).toLocaleDateString() : '—'}</td><td><span className="code-count">{count} {count === 1 ? 'code' : 'codes'}</span></td><td><HealthBadge score={report.healthScore} /></td><td><StatusPill status={highest} /></td><td><div className="row-actions">{onDownload && <button className="row-action" aria-label={'Download ' + (report.fileName || 'report')} onClick={(e) => { e.stopPropagation(); onDownload(report) }}><Download size={14} /></button>}{onDelete && <button className="row-action danger-action" aria-label={'Delete ' + (report.fileName || 'report')} onClick={(e) => { e.stopPropagation(); onDelete(report) }}><Trash2 size={14} /></button>}<button className="row-arrow" aria-label="Open report"><ArrowRight size={16} /></button></div></td></tr>
+    const diagnostics = currentDiagnostics(report)
+    const count = diagnostics.length
+    const highest = diagnostics.some((d) => d.severity === 'CRITICAL') ? 'Critical' : diagnostics.some((d) => d.severity === 'HIGH') ? 'Review' : count ? 'Scanned' : 'No current codes'
+    return <tr key={report.id} className={selectedIds.includes(report.id)?'report-selected':''} aria-selected={selectedIds.includes(report.id)} onClick={() => onOpen?.(report)} tabIndex="0" onKeyDown={(e) => e.key === 'Enter' && onOpen?.(report)}><td><div className="report-primary"><div className="report-file-icon"><FileText size={16} /></div><div><strong>{report.vehicleName || report.fileName || 'Diagnostic scan'}</strong><span>{report.fileName || 'Uploaded diagnostic'}</span></div></div></td><td>{report.createdAt ? new Date(report.createdAt).toLocaleDateString() : '—'}</td><td><span className="code-count">{count} {count === 1 ? 'code' : 'codes'}</span></td><td><HealthBadge score={count ? report.healthScore : null} /></td><td><StatusPill status={highest} /></td><td><div className="row-actions">{onDownload && <button className="row-action" aria-label={'Download ' + (report.fileName || 'report')} onClick={(e) => { e.stopPropagation(); onDownload(report) }}><Download size={14} /></button>}{onDelete && <button className="row-action danger-action" aria-label={'Delete ' + (report.fileName || 'report')} onClick={(e) => { e.stopPropagation(); onDelete(report) }}><Trash2 size={14} /></button>}<button className="row-arrow" aria-label="Open report"><ArrowRight size={16} /></button></div></td></tr>
   })}</tbody></table></div>
 }
 
@@ -285,8 +296,8 @@ function UploadPage({ onSaved, demoMode = false }) {
   }
   const onDrop = (event) => { event.preventDefault(); setDrag(false); choose(event.dataTransfer.files?.[0]) }
   return <div className="content narrow-content">
-    <PageIntro eyebrow="NEW DIAGNOSTIC" title="Upload a scanner export" description={demoMode ? 'Text exports and selectable-text PDFs are read in this browser. The report includes built-in code references; exact diagnosis still depends on your vehicle and a technician.' : 'Bring your OBD report in. We’ll extract codes, identify vehicle details when present, and build a traceable diagnostic report.'} />
-    {completed ? <div className="panel upload-result"><div className="result-check"><Check size={24} /></div><span className="eyebrow">SCAN PROCESSED</span><h2>Your report is ready</h2><p>{completed.diagnostics?.length || 0} diagnostic codes extracted from <strong>{completed.fileName || file?.name}</strong>.</p><div className="result-meta"><span><FileText size={15} /> {completed.vehicleName || 'Vehicle details unavailable'}</span><span><Clock3 size={15} /> {new Date(completed.createdAt || Date.now()).toLocaleString()}</span></div><div className="result-actions"><button className="button button-primary" onClick={onSaved}>Open report history <ArrowRight size={16} /></button><button className="button button-ghost" onClick={() => { setCompleted(null); setFile(null) }}>Upload another</button></div></div> : <>
+    <PageIntro eyebrow="NEW DIAGNOSTIC" title="Upload a scanner export" description={demoMode ? 'Text exports and selectable-text PDFs are read in this browser. Only codes labeled Current, Present, or Active are included; history and codes with unclear status are skipped.' : 'Bring your OBD report in. We’ll include only codes marked Current, Present, or Active, identify vehicle details when available, and build a traceable diagnostic report.'} />
+    {completed ? <div className="panel upload-result"><div className="result-check"><Check size={24} /></div><span className="eyebrow">SCAN PROCESSED</span><h2>Your report is ready</h2><p>{completed.summary || `${completed.diagnostics?.length || 0} current codes included from ${completed.fileName || file?.name}.`}</p><div className="result-meta"><span><FileText size={15} /> {completed.vehicleName || 'Vehicle details unavailable'}</span><span><Clock3 size={15} /> {new Date(completed.createdAt || Date.now()).toLocaleString()}</span></div><div className="result-actions"><button className="button button-primary" onClick={onSaved}>Open report history <ArrowRight size={16} /></button><button className="button button-ghost" onClick={() => { setCompleted(null); setFile(null) }}>Upload another</button></div></div> : <>
       <div className="upload-steps"><div className="step active"><span>01</span><div><strong>Choose file</strong><small>Scanner export</small></div></div><div className="step-line" /><div className="step"><span>02</span><div><strong>Review scan</strong><small>Codes & vehicle</small></div></div><div className="step-line" /><div className="step"><span>03</span><div><strong>Get your report</strong><small>Recommendations</small></div></div></div>
       <div className={cx('dropzone', drag && 'dropzone-active', file && 'dropzone-file')} onDragOver={(e) => { e.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)} onDrop={onDrop}>
         <input id="scan-file" type="file" accept={demoMode ? '.txt,.csv,.json,.xml,.log,.pdf,text/plain,text/csv,application/json,application/xml,application/pdf' : '.txt,.csv,.json,.xml,.log,text/plain,text/csv,application/json,application/xml'} aria-label="Scanner export file" onChange={(e) => choose(e.target.files?.[0])} />
@@ -294,7 +305,7 @@ function UploadPage({ onSaved, demoMode = false }) {
         {file ? <><strong>{file.name}</strong><span>{formatBytes(file.size)} · Ready to process</span><button className="text-link" type="button" onClick={() => setFile(null)}>Remove file</button></> : <><strong>Drop your diagnostic file here</strong><span>or <label htmlFor="scan-file" className="browse-link">browse files</label> on your device</span><small>{demoMode ? 'TXT, CSV, JSON, XML, LOG, or PDFs with selectable text · Max 20 MB' : 'TXT, CSV, JSON, XML, LOG, or custom text exports · Max 20 MB'}</small></>}
       </div>
       {error && <div className="form-error"><TriangleAlert size={16} />{error}</div>}
-      <div className="supported-card"><div className="supported-icon"><Activity size={19} /></div><div><strong>Made for scanner exports</strong><p>{demoMode ? 'TXT, CSV, JSON, XML, LOG, and PDFs with selectable text. Image-only PDFs need OCR first. Unknown layouts are scanned for valid DTC codes.' : 'Torque Pro, Car Scanner, OBD Fusion, BlueDriver, ELM327 logs, manufacturer tools and custom text exports. Unknown layouts are scanned for valid DTCs.'}</p></div><button title="Supported formats" aria-label="About supported formats"><CircleHelp size={16} /></button></div>
+      <div className="supported-card"><div className="supported-icon"><Activity size={19} /></div><div><strong>Current codes only</strong><p>{demoMode ? 'TXT, CSV, JSON, XML, LOG, and text-based PDFs are read in this browser. Only Current, Present, or Active entries are included. History, pending, permanent, and unlabeled codes are skipped.' : 'Scanner exports are filtered to Current, Present, or Active entries. History, pending, permanent, and unlabeled codes are skipped.'}</p></div><button title="Supported formats and code-status filtering" aria-label="About supported formats"><CircleHelp size={16} /></button></div>
       <div className="privacy-line"><LockKeyhole size={14} />{demoMode ? 'The file is read in your browser. Only extracted codes and report details are saved on this device.' : 'Files are validated on upload and are only visible within your account.'}</div>
       <div className="upload-footer"><button className="button button-ghost" onClick={() => setFile(null)} disabled={!file || mutation.isPending}>Clear selection</button><button className="button button-primary" disabled={!file || mutation.isPending} onClick={() => { setError(''); mutation.mutate() }}>{mutation.isPending ? <><span className="spinner" /> Analyzing scan…</> : <>Analyze file <ArrowRight size={16} /></>}</button></div>
     </>}
@@ -372,7 +383,7 @@ function Reports({ history = false, demoMode = false }) {
   const [error, setError] = useState('')
   const query = useQuery({ queryKey: ['reports'], queryFn: async () => (await http.get('/reports')).data })
   const reports = Array.isArray(query.data) ? query.data : query.data?.items || []
-  const filtered = reports.filter((r) => (r.fileName || '').toLowerCase().includes(search.toLowerCase()) || (r.vehicleName || '').toLowerCase().includes(search.toLowerCase()) || (r.diagnostics || []).some((d) => d.code?.toLowerCase().includes(search.toLowerCase())))
+  const filtered = reports.filter((r) => (r.fileName || '').toLowerCase().includes(search.toLowerCase()) || (r.vehicleName || '').toLowerCase().includes(search.toLowerCase()) || currentDiagnostics(r).some((d) => d.code?.toLowerCase().includes(search.toLowerCase())))
   const download = async (report) => {
     try {
       const result = await http.get('/reports/' + report.id + '/pdf', { responseType: 'blob' })
@@ -392,12 +403,14 @@ function Reports({ history = false, demoMode = false }) {
 
 function ComparePanel({reports,onBack}) {
   const [a,b]=reports
-  const aCodes=new Set((a.diagnostics||[]).map(d=>d.code))
-  const bCodes=new Set((b.diagnostics||[]).map(d=>d.code))
+  const aCodes=new Set(currentDiagnostics(a).map(d=>d.code))
+  const bCodes=new Set(currentDiagnostics(b).map(d=>d.code))
   const codes=[...new Set([...aCodes,...bCodes])].sort()
-  const delta=a.healthScore==null||b.healthScore==null?null:b.healthScore-a.healthScore
+  const scoreA=currentDiagnostics(a).length?a.healthScore:null
+  const scoreB=currentDiagnostics(b).length?b.healthScore:null
+  const delta=scoreA==null||scoreB==null?null:scoreB-scoreA
   return <div className="content"><div className="detail-toolbar"><button className="quiet-button" onClick={onBack}>← Back to history</button><span className="eyebrow">SCAN COMPARISON</span></div>
-    <div className="compare-cards">{[a,b].map((r,i)=><section className="panel compare-card" key={r.id}><span className="eyebrow">{i?'NEWER SCAN':'EARLIER SCAN'}</span><h2>{r.vehicleName||r.fileName}</h2><p>{r.createdAt?new Date(r.createdAt).toLocaleString():'Date unavailable'}</p><div className="compare-score">{r.healthScore??'—'}<small>{r.healthScore==null?'':'/100'}</small></div><span>{r.diagnostics?.length||0} detected codes</span></section>)}</div>
+    <div className="compare-cards">{[a,b].map((r,i)=>{const codes=currentDiagnostics(r);const score=codes.length?r.healthScore:null;return <section className="panel compare-card" key={r.id}><span className="eyebrow">{i?'NEWER SCAN':'EARLIER SCAN'}</span><h2>{r.vehicleName||r.fileName}</h2><p>{r.createdAt?new Date(r.createdAt).toLocaleString():'Date unavailable'}</p><div className="compare-score">{score??'—'}<small>{score==null?'':'/100'}</small></div><span>{codes.length} current codes</span></section>})}</div>
     <div className="panel compare-summary"><div className="panel-heading"><div><span className="eyebrow">CHANGE OVER TIME</span><h2>Health score</h2></div><strong className={delta===null?'':delta>0?'score-up':delta<0?'score-down':''}>{delta===null?'Not enough verified scores':(delta>0?'+':'')+delta+' points'}</strong></div><p>Code presence is compared below. A code appearing or clearing in an exported scan does not confirm the underlying repair or fault status.</p></div>
     <div className="panel compare-code-table"><div className="panel-heading"><div><span className="eyebrow">CODE COMPARISON</span><h2>Detected codes</h2></div></div><div className="table-scroll"><table className="report-table"><thead><tr><th>CODE</th><th>{a.fileName||'Earlier scan'}</th><th>{b.fileName||'Later scan'}</th><th>CHANGE</th></tr></thead><tbody>{codes.map(code=><tr key={code}><td><code className="compare-code">{code}</code></td><td>{aCodes.has(code)?<span className="status-pill review"><i/>Detected</span>:<span className="health-na">Not detected</span>}</td><td>{bCodes.has(code)?<span className="status-pill review"><i/>Detected</span>:<span className="health-na">Not detected</span>}</td><td>{aCodes.has(code)&&bCodes.has(code)?'Persisted':!aCodes.has(code)&&bCodes.has(code)?'New in later scan':'Not detected later'}</td></tr>)}</tbody></table></div></div>
   </div>
@@ -405,6 +418,12 @@ function ComparePanel({reports,onBack}) {
 
 function ReportDetail({ report, onBack, onDownload }) {
   const vehicleMake = report.vehicleMake || inferVehicleMake(`${report.fileName || ''} ${report.vehicleName || ''}`)
+  const diagnostics = currentDiagnostics(report)
+  const unverifiedCount = unverifiedStatusCount(report)
+  const codeCountLabel = report.demoSample ? 'sample codes' : 'current codes'
+  const detailSummary = unverifiedCount
+    ? `${unverifiedCount} previously saved code${unverifiedCount === 1 ? ' has' : 's have'} no current-status label, so it${unverifiedCount === 1 ? ' is' : 's are'} hidden from the current findings. The original scanner text was not saved to this older report.`
+    : report.summary
   const [speakingId, setSpeakingId] = useState(null)
   const [speechLanguage, setSpeechLanguage] = useState('en')
   const [speechMessage, setSpeechMessage] = useState(null)
@@ -523,14 +542,14 @@ function ReportDetail({ report, onBack, onDownload }) {
         </div>
         <div className="detail-score">
           <span>HEALTH SCORE</span>
-          <strong>{report.healthScore ?? '—'}<small>{report.healthScore == null ? '' : '/100'}</small></strong>
+          <strong>{diagnostics.length ? report.healthScore ?? '—' : '—'}<small>{diagnostics.length && report.healthScore != null ? '/100' : ''}</small></strong>
         </div>
       </section>
-      {report.summary && <section className="panel detail-summary"><span className="eyebrow">TECHNICAL SUMMARY</span><p>{report.summary}</p></section>}
+      {detailSummary && <section className="panel detail-summary"><span className="eyebrow">TECHNICAL SUMMARY</span><p>{detailSummary}</p></section>}
       <section className="panel findings-panel">
         <div className="panel-heading findings-heading">
-          <div><span className="eyebrow">CODE FINDINGS</span><h2>{report.diagnostics?.length || 0} detected codes</h2></div>
-          {report.diagnostics?.length > 0 && <div className="speech-language-control">
+          <div><span className="eyebrow">CODE FINDINGS</span><h2>{diagnostics.length} {codeCountLabel}</h2></div>
+          {diagnostics.length > 0 && <div className="speech-language-control">
             <label htmlFor="speech-language">Listen in</label>
             <select id="speech-language" aria-label="Listen language" value={speechLanguage} onChange={(event) => changeSpeechLanguage(event.target.value)}>
               {speechLanguages.map((language) => <option key={language.value} value={language.value}>{language.label}</option>)}
@@ -538,9 +557,9 @@ function ReportDetail({ report, onBack, onDownload }) {
             <small>These are built-in translations, not an online AI language model. Listen uses an installed local voice only; nothing is sent online. Hindi, Hinglish, Urdu, Arabic, and Telugu guides cover selected Toyota codes; English works for all codes.</small>
           </div>}
         </div>
-        {report.diagnostics?.length ? (
+        {diagnostics.length ? (
           <div className="finding-list">
-            {report.diagnostics.map((item, index) => {
+            {diagnostics.map((item, index) => {
               const speechId = `${item.code}-${index}`
               return <Finding
                 key={speechId}
@@ -556,12 +575,12 @@ function ReportDetail({ report, onBack, onDownload }) {
           </div>
         ) : (
           <div className="small-empty">
-            <strong>No valid DTC codes found</strong>
-            <span>Vehicle metadata and raw scan details are still included in the saved report.</span>
+            <strong>No current codes confirmed by the scan</strong>
+            <span>{unverifiedCount ? `${unverifiedCount} saved code${unverifiedCount === 1 ? ' was' : 's were'} hidden because its status could not be verified as current. ` : ''}History codes and codes without a Current, Present, or Active status are not shown.</span>
           </div>
         )}
       </section>
-      {report.aiAnalysis && <section className="panel detail-summary"><span className="eyebrow"><Sparkles size={13} /> AI MECHANIC ANALYSIS</span><p>{report.aiAnalysis}</p></section>}
+      {report.aiAnalysis && !unverifiedCount && <section className="panel detail-summary"><span className="eyebrow"><Sparkles size={13} /> AI MECHANIC ANALYSIS</span><p>{report.aiAnalysis}</p></section>}
     </div>
   )
 }
@@ -572,6 +591,7 @@ function Finding({ item, vehicleMake, speechId, speaking, supportsSpeech, speech
     <article className="finding-card">
       <div className="finding-top">
         <code>{finding.code}</code>
+        {item.dtcStatus === 'CURRENT' && <span className="dtc-current-tag">CURRENT</span>}
         <Severity severity={finding.severity} />
         <span className="confidence">Confidence {finding.confidence == null ? 'unavailable' : Math.round(finding.confidence * 100) + '%'}</span>
         <button

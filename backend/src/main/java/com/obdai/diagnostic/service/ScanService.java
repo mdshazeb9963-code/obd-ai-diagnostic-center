@@ -29,9 +29,9 @@ public class ScanService {
     public ApiModels.ScanReportDto upload(String ownerId,MultipartFile file){
         subscription.assertScanAllowed(ownerId);
         DtcParser.ParsedScan parsed=parser.parse(file);
-        List<ApiModels.DiagnosticFinding> findings=parsed.codes().stream().map(resolver::resolve).toList();
+        List<ApiModels.DiagnosticFinding> findings=parsed.codes().stream().map(resolver::resolve).map(f->f.withDtcStatus("CURRENT")).toList();
         Vehicle vehicle=parsed.vin()==null?null:resolveVehicle(ownerId,parsed.vin(),parsed.mileage());
-        String summary=summary(findings);
+        String summary=summary(findings,parsed);
         String aiText=ai.explain(findings);
         ScanReport report=new ScanReport();report.setOwnerId(ownerId);report.setVehicleId(vehicle==null?null:vehicle.getId());
         report.setOriginalFileName(cleanFileName(file.getOriginalFilename()));report.setSourceFormat(parsed.format());
@@ -40,7 +40,7 @@ public class ScanService {
         report.setHealthScore(healthScore(findings));report.setUploadedBytes(file.getSize());reports.save(report);
         audit.record(ownerId,"SCAN_UPLOADED","REPORT",report.getId());
         notifications.create(ownerId,"SCAN","Diagnostic report ready",
-            findings.size()+" diagnostic code"+(findings.size()==1?" was":"s were")+" extracted from "+report.getOriginalFileName()+".");
+            summary);
         return dto(report,vehicle,findings);
     }
     @Transactional(readOnly=true)
@@ -75,13 +75,16 @@ public class ScanService {
         if(mileage!=null&&(existing.getMileage()==null||mileage>existing.getMileage()))existing.setMileage(mileage);
         return vehicles.save(existing);
     }
-    private String summary(List<ApiModels.DiagnosticFinding> findings){
-        if(findings.isEmpty())return "No valid diagnostic trouble codes were detected in the uploaded file. Vehicle metadata may still be available.";
+    private String summary(List<ApiModels.DiagnosticFinding> findings,DtcParser.ParsedScan parsed){
+        if(findings.isEmpty())return parsed.foundCodeCount()>0
+            ?"No codes explicitly marked current, present, or active were found. "+parsed.omittedCodeCount()+" code"+(parsed.omittedCodeCount()==1?" was":"s were")+" skipped because the scanner marked them as history, pending, permanent, stored, or did not provide a current status."
+            :"No valid diagnostic trouble codes were detected in the uploaded file. Vehicle metadata may still be available.";
         long verified=findings.stream().filter(f->!"UNKNOWN".equals(f.severity())).count();
-        if(verified==0)return findings.size()+" diagnostic code"+(findings.size()==1?" was":"s were")+" extracted. No configured provider returned verified descriptions, so severity and repair advice are unavailable.";
+        String skipped=parsed.omittedCodeCount()>0?" "+parsed.omittedCodeCount()+" history, pending, permanent, or status-unknown code"+(parsed.omittedCodeCount()==1?" was":"s were")+" skipped.":"";
+        if(verified==0)return findings.size()+" code"+(findings.size()==1?"":"s")+" marked current, present, or active were included. No configured provider returned verified descriptions, so severity and repair advice are unavailable."+skipped;
         String titles=findings.stream().filter(f->!"UNKNOWN".equals(f.severity())).limit(3).map(f->f.code()+" "+f.title()).reduce((a,b)->a+"; "+b).orElse("");
         long unknown=findings.size()-verified;
-        return findings.size()+" diagnostic code"+(findings.size()==1?" was":"s were")+" extracted. Verified provider details are available for "+verified+" code"+(verified==1?"":"s")+": "+titles+"."+(unknown>0?" "+unknown+" code"+(unknown==1?" remains":"s remain")+" unresolved.":"");
+        return findings.size()+" code"+(findings.size()==1?"":"s")+" marked current, present, or active were included. Verified provider details are available for "+verified+" code"+(verified==1?"":"s")+": "+titles+"."+(unknown>0?" "+unknown+" code"+(unknown==1?" remains":"s remain")+" unresolved.":"")+skipped;
     }
     private Integer healthScore(List<ApiModels.DiagnosticFinding> findings){
         if(findings.isEmpty()||findings.stream().noneMatch(f->List.of("INFO","LOW","MEDIUM","HIGH","CRITICAL").contains(f.severity())))return null;
@@ -92,9 +95,15 @@ public class ScanService {
     private ScanReport owned(String ownerId,String id){return reports.findByIdAndOwnerId(id,ownerId).orElseThrow(()->ApiException.notFound("Report not found."));}
     private Vehicle vehicleFor(ScanReport r){return r.getVehicleId()==null?null:vehicles.findByIdAndOwnerId(r.getVehicleId(),r.getOwnerId()).orElse(null);}
     private ApiModels.ScanReportDto dto(ScanReport r,Vehicle v,List<ApiModels.DiagnosticFinding> findings){
+        List<ApiModels.DiagnosticFinding> current=findings.stream().filter(f->"CURRENT".equals(f.dtcStatus())).toList();
+        boolean hidUnverifiedStatus=current.size()!=findings.size();
+        String summary=hidUnverifiedStatus
+            ?(current.isEmpty()?"No codes in this saved report are confirmed current. Entries without a scanner Current, Present, or Active label are hidden; the original scan text is required to determine their status."
+                :(r.getSummary()==null?"":r.getSummary()+" ")+"Older entries without a scanner Current, Present, or Active label were omitted.")
+            :r.getSummary();
         String vehicleName=v==null?null:(v.getNickname()!=null?v.getNickname():String.join(" ",Arrays.asList(v.getYear()==null?"":String.valueOf(v.getYear()),nullToEmpty(v.getMake()),nullToEmpty(v.getModel())).stream().filter(s->!s.isBlank()).toList()));
         return new ApiModels.ScanReportDto(r.getId(),r.getOriginalFileName(),r.getSourceFormat(),r.getVehicleId(),vehicleName,
-            findings,r.getSummary(),r.getAiAnalysis(),r.getHealthScore(),r.getUploadedBytes(),r.getCreatedAt());
+            current,summary,hidUnverifiedStatus?null:r.getAiAnalysis(),current.isEmpty()?null:r.getHealthScore(),r.getUploadedBytes(),r.getCreatedAt());
     }
     private List<ApiModels.DiagnosticFinding> readFindings(ScanReport r){try{return mapper.readValue(r.getDiagnosticsJson(),new TypeReference<>(){});}catch(Exception e){return List.of();}}
     private String writeJson(Object value){try{return mapper.writeValueAsString(value);}catch(Exception e){throw new IllegalStateException("Report data serialization failed",e);}}

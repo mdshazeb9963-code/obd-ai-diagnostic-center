@@ -37,7 +37,13 @@ public final class ApiModels {
                                     BigDecimal estimatedCostHigh,String currency,String repairDifficulty,
                                     Integer estimatedMinutes,BigDecimal estimatedPartsLow,BigDecimal estimatedPartsHigh,
                                     BigDecimal estimatedLaborLow,BigDecimal estimatedLaborHigh,List<String> recommendedTools,
-                                    List<String> commonParts,Double confidence,String source,Instant resolvedAt) {}
+                                    List<String> commonParts,Double confidence,String source,Instant resolvedAt,String dtcStatus) {
+        public DiagnosticFinding withDtcStatus(String status){
+            return new DiagnosticFinding(code,title,description,symptoms,causes,diagnosticProcedure,repairProcedure,commonFixes,safetyImpact,severity,
+                drivingRecommendation,estimatedCostLow,estimatedCostHigh,currency,repairDifficulty,estimatedMinutes,estimatedPartsLow,estimatedPartsHigh,
+                estimatedLaborLow,estimatedLaborHigh,recommendedTools,commonParts,confidence,source,resolvedAt,status);
+        }
+    }
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ScanReportDto(String id,String fileName,String sourceFormat,String vehicleId,String vehicleName,
                                 List<DiagnosticFinding> diagnostics,String summary,String aiAnalysis,
