@@ -127,8 +127,8 @@ const TOYOTA_CODES = {
   C1256: {
     title: 'Accumulator low pressure (Toyota brake system)',
     description: 'On Toyota brake systems covered by the linked references, the brake controller detected hydraulic accumulator pressure below its specified value. The code identifies a pressure condition, not a confirmed failed part; exact causes and test steps vary by model/year.',
-    causes: ['Brake-booster accumulator or pump assembly', 'Hydraulic pump motor, circuit, or related wiring', 'Accumulator pressure sensor or hydraulic brake system'],
-    nextStep: 'Because this concerns brake pressure, arrange prompt inspection by a qualified Toyota/brake technician. If a brake warning/buzzer is active, the pedal feels different, or braking is reduced, do not drive; arrange towing.',
+    causes: ['Low 12 V or brake-control supply voltage (especially if C1241 is also present)', 'Brake-booster accumulator, pump, or related wiring', 'Accumulator pressure sensor or hydraulic brake system'],
+    nextStep: 'Check for C1241 and test the 12 V/brake-control power supply first; low supply voltage can also store C1256 on some Toyota systems. Then follow the exact model-year brake-pressure procedure. If a brake warning/buzzer is active, the pedal feels different, or braking is reduced, do not drive; arrange towing.',
     source: 'Toyota service manual reference · confirm model and year',
     sourceUrl: 'https://toyotamanuals.gitlab.io/RM0814E/xmlweb/SB/13030912.pdf',
   },

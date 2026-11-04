@@ -65,6 +65,8 @@ describe('browser demo data adapter', () => {
     expect(byCode.C1241.title).toMatch(/battery-positive voltage/i)
     expect(byCode.C1241.sourceUrl).toMatch(/toyotamanuals\.gitlab\.io/)
     expect(byCode.C1256.title).toMatch(/Accumulator low pressure/i)
+    expect(byCode.C1256.causes.join(' ')).toMatch(/C1241/i)
+    expect(byCode.C1256.nextStep).toMatch(/supply voltage can also store C1256/i)
     expect(byCode.C1256.nextStep).toMatch(/do not drive/i)
     expect(byCode.C1268.title).toMatch(/exact vehicle details needed/i)
     expect(byCode.C1268.description).toMatch(/not a universal OBD-II definition/i)
