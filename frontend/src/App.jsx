@@ -10,6 +10,7 @@ import {
 import { errorMessage, http } from './api.js'
 import { enrichDiagnostic, inferVehicleMake } from './dtcReference.js'
 import { offlineSpeechText, supportsOfflineSpeech } from './offlineSpeech.js'
+import { waitForSpeechVoice } from './speechVoice.js'
 
 const navItems = [
   { id: 'home', label: 'Overview', icon: LayoutDashboard },
@@ -29,28 +30,8 @@ const speechLanguages = [
   { value: 'hi-Latn', label: 'Hinglish', locale: 'en-IN' },
   { value: 'ur', label: 'اردو · Urdu', locale: 'ur-PK' },
   { value: 'te', label: 'తెలుగు · Telugu', locale: 'te-IN' },
+  { value: 'ar', label: 'العربية · Arabic', locale: 'ar-SA' },
 ]
-
-function preferredSpeechVoice(synthesis, language = 'en') {
-  if (typeof synthesis.getVoices !== 'function') return null
-  let voices
-  try {
-    voices = synthesis.getVoices()
-  } catch {
-    return null
-  }
-  if (!Array.isArray(voices)) return null
-
-  // Select only an explicitly local device voice so speech never falls back to a cloud voice.
-  const locale = speechLanguages.find((item) => item.value === language)?.locale || 'en-US'
-  const languageTag = locale.split('-')[0]
-  const matchingVoices = voices.filter((voice) => voice.localService === true && new RegExp(`^${languageTag}([-_]|$)`, 'i').test(voice.lang || ''))
-  return matchingVoices.find((voice) => /natural|enhanced|premium|neural/i.test(voice.name || ''))
-    || matchingVoices.find((voice) => (voice.lang || '').replace('_', '-').toLowerCase() === locale.toLowerCase() && voice.default)
-    || matchingVoices.find((voice) => voice.default)
-    || matchingVoices[0]
-    || null
-}
 
 function supportsFindingSpeech(code, language, vehicleMake) {
   if (language === 'en') return true
@@ -443,21 +424,26 @@ function ReportDetail({ report, onBack, onDownload }) {
     activeSpeechIdRef.current = null
   }, [])
 
-  const speak = (text, finding, speechId, language) => {
+  const speak = async (text, finding, speechId, language) => {
     const synthesis = window.speechSynthesis
     const Utterance = window.SpeechSynthesisUtterance
     if (!synthesis || !Utterance) {
       setSpeechMessage({ id: speechId, text: 'Audio playback is not available in this browser.' })
       return
     }
-    const utterance = new Utterance(text)
-    const voice = preferredSpeechVoice(synthesis, language)
+    activeSpeechIdRef.current = speechId
+    setSpeakingId(speechId)
+    const voice = await waitForSpeechVoice(synthesis, language)
+    if (activeSpeechIdRef.current !== speechId) return
     const locale = speechLanguages.find((item) => item.value === language)?.locale || 'en-US'
     if (!voice) {
+      activeSpeechIdRef.current = null
+      setSpeakingId(null)
       const label = speechLanguages.find((item) => item.value === language)?.label || language
       setSpeechMessage({ id: speechId, text: `No installed offline ${label} voice is available on this device. Read the bundled guide: ${text}` })
       return
     }
+    const utterance = new Utterance(text)
     utterance.voice = voice
     utterance.lang = voice.lang || locale
     utterance.rate = 0.94
@@ -549,7 +535,7 @@ function ReportDetail({ report, onBack, onDownload }) {
             <select id="speech-language" aria-label="Listen language" value={speechLanguage} onChange={(event) => changeSpeechLanguage(event.target.value)}>
               {speechLanguages.map((language) => <option key={language.value} value={language.value}>{language.label}</option>)}
             </select>
-            <small>Offline guides are built in; Listen uses an installed local voice only. Nothing is sent to an online translation service. Hindi, Hinglish, Urdu, and Telugu guides cover selected Toyota codes; English works for all codes.</small>
+            <small>These are built-in translations, not an online AI language model. Listen uses an installed local voice only; nothing is sent online. Hindi, Hinglish, Urdu, Arabic, and Telugu guides cover selected Toyota codes; English works for all codes.</small>
           </div>}
         </div>
         {report.diagnostics?.length ? (

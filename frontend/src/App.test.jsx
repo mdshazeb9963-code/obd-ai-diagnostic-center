@@ -191,7 +191,7 @@ describe('OBD AI workspace journeys', () => {
       const reportTable = await screen.findByRole('table')
       await user.click(within(reportTable).getByText('TOYOTA_scan.txt').closest('tr'))
       await user.selectOptions(await screen.findByRole('combobox', { name: 'Listen language' }), 'hi')
-      expect(screen.getByText(/Nothing is sent to an online translation service/)).toBeInTheDocument()
+      expect(screen.getByText(/built-in translations, not an online AI language model/i)).toBeInTheDocument()
       await user.click(await screen.findByRole('button', { name: 'Listen to C1241 explanation' }))
 
       expect(synthesis.speak).toHaveBeenCalledTimes(1)
@@ -202,6 +202,62 @@ describe('OBD AI workspace journeys', () => {
       expect(utterance.text).not.toContain('Accumulator low pressure')
       expect(utterance.lang).toBe('hi-IN')
       expect(utterance.voice).toBe(hindiVoice)
+    } finally {
+      view.unmount()
+      if (originalSpeechDescriptor) Object.defineProperty(window, 'speechSynthesis', originalSpeechDescriptor)
+      else delete window.speechSynthesis
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('waits for an Arabic device voice to load and plays the bundled code guide offline', async () => {
+    const user = userEvent.setup()
+    const originalSpeechDescriptor = Object.getOwnPropertyDescriptor(window, 'speechSynthesis')
+    const voices = []
+    const listeners = new Set()
+    const synthesis = {
+      speak: vi.fn(), cancel: vi.fn(), getVoices: vi.fn(() => voices),
+      addEventListener: vi.fn((event, listener) => listeners.add(listener)),
+      removeEventListener: vi.fn((event, listener) => listeners.delete(listener)),
+    }
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: synthesis })
+    vi.stubGlobal('SpeechSynthesisUtterance', class MockUtterance { constructor(text) { this.text = text } })
+    api.get.mockImplementation((url) => {
+      if (url === '/auth/me') return Promise.resolve({ data: { id: 'local-demo', displayName: 'Guest demo', role: 'USER' } })
+      if (url === '/subscriptions/me') return Promise.resolve({ data: { planCode: 'DEMO', scansUsed: 1, scanLimit: -1 } })
+      if (url === '/reports') return Promise.resolve({ data: [{
+        id: 'arabic-guide-report', fileName: 'TOYOTA_arabic-scan.txt', vehicleName: 'Toyota',
+        diagnostics: [{ code: 'C1241', severity: 'UNKNOWN' }],
+      }] })
+      if (url === '/vehicles') return Promise.resolve({ data: [] })
+      return Promise.resolve({ data: [] })
+    })
+    const view = mount({ demoMode: true })
+
+    try {
+      await user.click(screen.getByRole('button', { name: 'Reports' }))
+      await screen.findByRole('heading', { name: 'Diagnostic reports' })
+      const reportTable = await screen.findByRole('table')
+      await user.click(within(reportTable).getByText('TOYOTA_arabic-scan.txt').closest('tr'))
+      const languageSelect = await screen.findByRole('combobox', { name: 'Listen language' })
+      await user.selectOptions(languageSelect, 'ar')
+      expect(languageSelect).toHaveValue('ar')
+      const listen = await screen.findByRole('button', { name: 'Listen to C1241 explanation' })
+      await user.click(listen)
+      expect(listen).toHaveAttribute('aria-pressed', 'true')
+      expect(synthesis.speak).not.toHaveBeenCalled()
+
+      const arabicVoice = { name: 'Arabic Natural', lang: 'ar-SA', localService: true, default: true }
+      voices.push(arabicVoice)
+      listeners.forEach((listener) => listener())
+      await waitFor(() => expect(synthesis.speak).toHaveBeenCalledOnce())
+
+      const utterance = synthesis.speak.mock.calls[0][0]
+      expect(utterance.text).toContain('الرمز C 1 2 4 1')
+      expect(utterance.text).toContain('جهد التغذية')
+      expect(utterance.lang).toBe('ar-SA')
+      expect(utterance.voice).toBe(arabicVoice)
+      expect(api.post).not.toHaveBeenCalled()
     } finally {
       view.unmount()
       if (originalSpeechDescriptor) Object.defineProperty(window, 'speechSynthesis', originalSpeechDescriptor)

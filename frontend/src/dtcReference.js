@@ -138,7 +138,7 @@ const TOYOTA_CODES = {
     causes: ['On applicable Toyota 4WD models only: transfer L4 position switch or its circuit', 'The correct cause depends on the vehicle and the module that reported the code'],
     nextStep: 'Check the vehicle make, model, year, and scan-tool module (such as ABS/VSC) against the matching service manual. Do not replace a part based on this example.',
     source: 'Toyota 4Runner service manual example · applicability varies',
-    sourceUrl: 'https://www.to4runner.net/transfer_l4_position_switch_circuit_c1268_-622.html',
+    sourceUrl: 'https://toyotamanuals.gitlab.io/pz471-z0020-ca/htmlweb/rm/rm970e/m_di_0294.pdf',
   },
   C1452: {
     title: 'Accumulator pressure below threshold after braking (Toyota brake system example)',
