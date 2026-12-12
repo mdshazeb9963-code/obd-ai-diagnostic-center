@@ -505,7 +505,7 @@ function ReportDetail({ report, onBack, onDownload }) {
       const text = [
         `Diagnostic code ${spokenCode}. ${finding.title || 'Diagnostic trouble code.'}`,
         finding.description,
-        finding.causes?.length ? `Possible causes, not confirmed: ${finding.causes.join('. ')}` : '',
+        finding.causes?.length ? `Likely parts or systems to inspect; these are not confirmed: ${finding.causes.join('. ')}` : '',
         finding.nextStep ? `What to do next: ${finding.nextStep}` : '',
       ].filter(Boolean).join('. ')
       speak(text, finding, speechId, speechLanguage)
@@ -609,7 +609,7 @@ function Finding({ item, vehicleMake, speechId, speaking, supportsSpeech, speech
       </div>
       <h3>{finding.title}</h3>
       <p>{finding.description}</p>
-      {finding.causes?.length > 0 && <div className="finding-causes"><strong>Possible causes (not confirmed)</strong><span>{finding.causes.join(' · ')}</span></div>}
+      {finding.causes?.length > 0 && <div className="finding-causes"><strong>Likely parts / systems to inspect</strong><ul>{finding.causes.map((cause) => <li key={cause}>{cause}</li>)}</ul><small>These are possible causes, not confirmed failed parts. Test before replacing components.</small></div>}
       {finding.nextStep && <div className="finding-next-step"><strong>What to do next</strong><span>{finding.nextStep}</span></div>}
       {speechMessage && <div className="speech-message" role="status">{speechMessage}</div>}
       <div className="finding-meta">

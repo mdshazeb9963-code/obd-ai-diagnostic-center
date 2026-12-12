@@ -134,6 +134,9 @@ describe('OBD AI workspace journeys', () => {
       const reportTable = await screen.findByRole('table')
       await user.click(within(reportTable).getByText('TOYOTA_speech-scan.txt').closest('tr'))
 
+      expect(await screen.findAllByText('Likely parts / systems to inspect')).toHaveLength(2)
+      expect(screen.getByText(/Low or unstable 12 V auxiliary-battery voltage/)).toBeInTheDocument()
+      expect(screen.getAllByText(/possible causes, not confirmed failed parts/i)).toHaveLength(2)
       const lowVoltageButton = await screen.findByRole('button', { name: 'Listen to C1241 explanation' })
       const accumulatorButton = screen.getByRole('button', { name: 'Listen to C1256 explanation' })
       await user.click(lowVoltageButton)
